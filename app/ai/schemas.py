@@ -20,3 +20,11 @@ class RAGResponse(BaseModel):
     question: str
     answer: str
     sources: list[RAGSource]
+
+
+class ToolChatRequest(BaseModel):
+    question: str
+
+
+class ToolChatResponse(BaseModel):
+    answer: str

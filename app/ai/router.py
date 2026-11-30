@@ -4,7 +4,15 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rag_service import RAGService
-from app.ai.schemas import RAGRequest, RAGResponse
+from app.ai.schemas import (
+    RAGRequest,
+    RAGResponse,
+    ToolChatRequest,
+    ToolChatResponse,
+)
+from app.ai.tool_calling_service import (
+    ToolCallingService,
+)
 from app.db.session import get_db
 
 router = APIRouter(
@@ -27,4 +35,25 @@ async def answer_question(
     return await RAGService.answer(
         db=db,
         question=data.question,
+    )
+
+
+@router.post(
+    "/tools/answer",
+    response_model=ToolChatResponse,
+)
+async def answer_with_tools(
+    request: ToolChatRequest,
+    db: Annotated[
+        AsyncSession,
+        Depends(get_db),
+    ],
+) -> ToolChatResponse:
+    answer = await ToolCallingService.answer(
+        db=db,
+        question=request.question,
+    )
+
+    return ToolChatResponse(
+        answer=answer,
     )

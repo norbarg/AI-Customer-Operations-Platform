@@ -47,6 +47,24 @@ class CustomerService:
         return customer
 
     @staticmethod
+    async def get_customer_by_email(
+        db: AsyncSession,
+        email: str,
+    ) -> Customer:
+        customer = await CustomerRepository.get_by_email(
+            db,
+            email,
+        )
+
+        if customer is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Customer not found",
+            )
+
+        return customer
+
+    @staticmethod
     async def get_customers(
         db: AsyncSession,
     ) -> list[Customer]:
