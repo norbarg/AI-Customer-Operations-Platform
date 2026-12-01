@@ -3,6 +3,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.tools.customer_tools import get_customer
+from app.ai.tools.knowledge_tools import search_knowledge
 from app.ai.tools.payment_tools import (
     get_payments_for_subscription,
 )
@@ -82,6 +83,33 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_knowledge",
+            "description": (
+                "Search internal company policies and knowledge. "
+                "Use this tool when the answer depends on company "
+                "rules, policies, procedures, eligibility, limits, "
+                "support rules, billing rules, refunds, security, "
+                "or other internal company knowledge."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": (
+                            "A concise search query describing "
+                            "the internal company information needed."
+                        ),
+                    },
+                },
+                "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 
@@ -113,5 +141,11 @@ async def execute_tool(
         )
 
         return [result.model_dump() for result in results]
+
+    if tool_name == "search_knowledge":
+        return await search_knowledge(
+            db=db,
+            query=arguments["query"],
+        )
 
     raise ValueError(f"Unknown tool: {tool_name}")
