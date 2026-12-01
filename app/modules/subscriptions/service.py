@@ -95,3 +95,21 @@ class SubscriptionService:
             db,
             subscription,
         )
+
+    @staticmethod
+    async def get_subscription_by_customer_id(
+        db: AsyncSession,
+        customer_id: int,
+    ) -> Subscription:
+        subscription = await SubscriptionRepository.get_by_customer_id(
+            db,
+            customer_id,
+        )
+
+        if subscription is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Subscription not found",
+            )
+
+        return subscription
