@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -31,3 +32,25 @@ class PaymentToolResult(BaseModel):
     status: str
     external_id: str | None = None
     paid_at: datetime
+
+
+class RequestToolResult(BaseModel):
+    id: int
+    customer_id: int
+    type: str
+    source: str
+    subject: str
+    content: str
+    status: str
+    priority: str
+    created_at: datetime
+
+
+class ApprovalToolResult(BaseModel):
+    id: int
+    request_id: int
+    action_type: str
+    payload: dict[str, Any]
+    status: str
+    reviewed_by: int | None
+    created_at: datetime
