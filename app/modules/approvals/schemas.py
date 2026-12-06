@@ -15,6 +15,7 @@ class ApprovalCreate(BaseModel):
     request_id: int
     action_type: str
     payload: dict[str, Any]
+    idempotency_key: str | None = None
 
 
 class ApprovalReview(BaseModel):

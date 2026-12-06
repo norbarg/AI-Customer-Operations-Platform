@@ -18,6 +18,7 @@ class RequestRepository:
             subject=data.subject,
             content=data.content,
             priority=data.priority,
+            idempotency_key=data.idempotency_key,
         )
 
         db.add(request)
@@ -32,6 +33,17 @@ class RequestRepository:
         request_id: int,
     ) -> Request | None:
         result = await db.execute(select(Request).where(Request.id == request_id))
+
+        return result.scalar_one_or_none()
+
+    @staticmethod
+    async def get_by_idempotency_key(
+        db: AsyncSession,
+        idempotency_key: str,
+    ) -> Request | None:
+        result = await db.execute(
+            select(Request).where(Request.idempotency_key == idempotency_key)
+        )
 
         return result.scalar_one_or_none()
 

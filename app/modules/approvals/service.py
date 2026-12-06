@@ -14,6 +14,15 @@ class ApprovalService:
         db: AsyncSession,
         data: ApprovalCreate,
     ) -> Approval:
+        if data.idempotency_key is not None:
+            existing_approval = await ApprovalRepository.get_by_idempotency_key(
+                db,
+                data.idempotency_key,
+            )
+
+            if existing_approval is not None:
+                return existing_approval
+
         request = await RequestRepository.get_by_id(
             db,
             data.request_id,
@@ -25,7 +34,10 @@ class ApprovalService:
                 detail="Request not found",
             )
 
-        return await ApprovalRepository.create(db, data)
+        return await ApprovalRepository.create(
+            db,
+            data,
+        )
 
     @staticmethod
     async def get_approval(

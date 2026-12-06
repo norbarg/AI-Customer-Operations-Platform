@@ -41,6 +41,7 @@ class RequestCreate(BaseModel):
     subject: str
     content: str
     priority: RequestPriority = RequestPriority.normal
+    idempotency_key: str | None = None
 
 
 class RequestUpdate(BaseModel):

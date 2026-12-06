@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.tools.approval_tools import (
     create_refund_approval,
+    get_approval,
 )
 from app.ai.tools.customer_tools import get_customer
 from app.ai.tools.knowledge_tools import search_knowledge
@@ -123,8 +124,10 @@ TOOLS = [
                 "Create a customer operations request when a real "
                 "customer issue needs to be recorded or processed. "
                 "Use this for support, billing, refund, sales, or "
-                "other customer-specific cases. Do not create a "
-                "request for general informational questions."
+                "other customer-specific cases. For refund requests, "
+                "payment_id and refund_amount must also be provided. "
+                "Do not create a request for general informational "
+                "questions."
             ),
             "parameters": {
                 "type": "object",
@@ -168,6 +171,19 @@ TOOLS = [
                             "urgent",
                         ],
                         "description": ("The priority of the request."),
+                    },
+                    "payment_id": {
+                        "type": ["integer", "null"],
+                        "description": (
+                            "The payment associated with the request. "
+                            "Required for refund requests."
+                        ),
+                    },
+                    "refund_amount": {
+                        "type": ["number", "null"],
+                        "description": (
+                            "The requested refund amount. Required for refund requests."
+                        ),
                     },
                 },
                 "required": [
@@ -236,6 +252,29 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_approval",
+            "description": (
+                "Get the current status and details of a specific "
+                "approval request. Use this to check whether a "
+                "human reviewer has approved, rejected, or has not "
+                "yet reviewed an action."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "approval_id": {
+                        "type": "integer",
+                        "description": ("The approval request ID."),
+                    },
+                },
+                "required": ["approval_id"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 
@@ -275,6 +314,13 @@ async def execute_tool(
         )
 
     if tool_name == "create_request":
+        payment_id = arguments.get("payment_id")
+        refund_amount_raw = arguments.get("refund_amount")
+
+        refund_amount = (
+            Decimal(str(refund_amount_raw)) if refund_amount_raw is not None else None
+        )
+
         result = await create_request(
             db=db,
             customer_id=arguments["customer_id"],
@@ -282,7 +328,11 @@ async def execute_tool(
             subject=arguments["subject"],
             content=arguments["content"],
             priority=arguments["priority"],
+            payment_id=payment_id,
+            refund_amount=refund_amount,
         )
+
+        return result.model_dump()
 
     if tool_name == "create_refund_approval":
         result = await create_refund_approval(
@@ -295,6 +345,14 @@ async def execute_tool(
             reason=arguments["reason"],
         )
 
-    return result.model_dump()
+        return result.model_dump()
+
+    if tool_name == "get_approval":
+        result = await get_approval(
+            db=db,
+            approval_id=arguments["approval_id"],
+        )
+
+        return result.model_dump()
 
     raise ValueError(f"Unknown tool: {tool_name}")

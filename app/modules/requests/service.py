@@ -13,6 +13,15 @@ class RequestService:
         db: AsyncSession,
         data: RequestCreate,
     ) -> Request:
+        if data.idempotency_key is not None:
+            existing_request = await RequestRepository.get_by_idempotency_key(
+                db,
+                data.idempotency_key,
+            )
+
+            if existing_request is not None:
+                return existing_request
+
         customer = await CustomerRepository.get_by_id(
             db,
             data.customer_id,

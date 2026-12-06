@@ -17,6 +17,7 @@ class ApprovalRepository:
             request_id=data.request_id,
             action_type=data.action_type,
             payload=data.payload,
+            idempotency_key=data.idempotency_key,
         )
 
         db.add(approval)
@@ -31,6 +32,17 @@ class ApprovalRepository:
         approval_id: int,
     ) -> Approval | None:
         result = await db.execute(select(Approval).where(Approval.id == approval_id))
+
+        return result.scalar_one_or_none()
+
+    @staticmethod
+    async def get_by_idempotency_key(
+        db: AsyncSession,
+        idempotency_key: str,
+    ) -> Approval | None:
+        result = await db.execute(
+            select(Approval).where(Approval.idempotency_key == idempotency_key)
+        )
 
         return result.scalar_one_or_none()
 
