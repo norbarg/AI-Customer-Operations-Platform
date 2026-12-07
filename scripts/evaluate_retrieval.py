@@ -2,7 +2,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from app.ai.reranker import RerankerService
+from app.ai.rag.reranker import RerankerService
 from app.core.config import settings
 from app.db.session import get_db
 from app.knowledge.search.service import SearchService

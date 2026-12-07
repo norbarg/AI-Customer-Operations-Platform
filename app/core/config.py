@@ -36,5 +36,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
     )
 
+    langgraph_database_url: str
+
 
 settings = Settings()

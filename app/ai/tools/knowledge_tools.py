@@ -1,7 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.context_builder import ContextBuilder
-from app.ai.reranker import RerankerService
+from app.ai.rag.context_builder import ContextBuilder
+from app.ai.rag.reranker import RerankerService
 from app.core.config import settings
 from app.knowledge.search.service import SearchService
 

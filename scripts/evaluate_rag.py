@@ -3,8 +3,8 @@ import json
 from pathlib import Path
 
 from app.ai.evaluation import SemanticEvaluator
-from app.ai.judge import LLMJudge
-from app.ai.rag_service import RAGService
+from app.ai.evaluation.judge import LLMJudge
+from app.ai.rag.service import RAGService
 from app.db.session import get_db
 from app.knowledge.documents.chunks.chunk_repository import (
     DocumentChunkRepository,
