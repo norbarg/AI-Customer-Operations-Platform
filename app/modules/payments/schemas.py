@@ -30,5 +30,6 @@ class PaymentResponse(BaseModel):
     status: PaymentStatus
     external_id: str | None
     paid_at: datetime
+    fraud_flagged: bool
 
     model_config = ConfigDict(from_attributes=True)

@@ -5,6 +5,15 @@ from typing import Any
 from pydantic import BaseModel
 
 
+class RefundToolResult(BaseModel):
+    payment_id: int
+    request_id: int
+    amount: Decimal
+    currency: str
+    payment_status: str
+    request_status: str
+
+
 class CustomerToolResult(BaseModel):
     id: int
     name: str

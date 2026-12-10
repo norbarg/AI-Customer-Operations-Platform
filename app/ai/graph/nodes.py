@@ -1,9 +1,7 @@
 import json
 
 from fastapi import HTTPException
-from langgraph.types import interrupt
 
-from app.ai.approval_gate import ApprovalGate
 from app.ai.client import openrouter_client
 from app.ai.graph.prompts import SYSTEM_PROMPT
 from app.ai.graph.state import AgentState
@@ -23,10 +21,7 @@ async def agent_node(
         question = state.get("question")
 
         if not question:
-            raise RuntimeError(
-                "Workflow state is missing question. "
-                "The checkpoint may no longer exist."
-            )
+            raise RuntimeError("Workflow state is missing question")
 
         messages.append(
             {
@@ -60,13 +55,11 @@ async def agent_node(
         exclude_none=True,
     )
 
-    updated_messages = [
-        *messages,
-        assistant_message,
-    ]
-
     update: dict = {
-        "messages": updated_messages,
+        "messages": [
+            *messages,
+            assistant_message,
+        ],
         "tool_rounds": tool_rounds + 1,
     }
 
@@ -95,7 +88,6 @@ async def tools_node(
 
     approval_id: int | None = None
     approval_status: str | None = None
-    waiting_for_human = False
 
     async with AsyncSessionLocal() as db:
         for tool_call in tool_calls:
@@ -126,9 +118,6 @@ async def tools_node(
                 if tool_name == "create_refund_approval" and isinstance(result, dict):
                     approval_id = result.get("id")
                     approval_status = result.get("status")
-
-                    if approval_id is not None and approval_status == "pending":
-                        waiting_for_human = True
 
             except (
                 HTTPException,
@@ -161,7 +150,6 @@ async def tools_node(
             *messages,
             *tool_messages,
         ],
-        "waiting_for_human": waiting_for_human,
     }
 
     if approval_id is not None:
@@ -171,78 +159,3 @@ async def tools_node(
         update["approval_status"] = approval_status
 
     return update
-
-
-async def approval_pending_node(
-    state: AgentState,
-) -> dict:
-    decision = interrupt(
-        {
-            "type": "approval_required",
-            "approval_id": state["approval_id"],
-            "message": (f"Approval #{state['approval_id']} requires human review."),
-        }
-    )
-
-    return {
-        "metadata": {
-            "human_decision": decision,
-        }
-    }
-
-
-async def recheck_approval_node(
-    state: AgentState,
-) -> dict:
-    async with AsyncSessionLocal() as db:
-        result = await ApprovalGate.check(
-            db=db,
-            approval_id=state["approval_id"],
-        )
-
-    return {
-        "approval_status": result.status,
-        "approval_allowed": result.allowed,
-        "approval_reason": result.reason,
-        "waiting_for_human": (result.status == "pending"),
-    }
-
-
-async def approval_rejected_node(
-    state: AgentState,
-) -> dict:
-    return {
-        "answer": (
-            f"Approval #{state['approval_id']} "
-            "was rejected by the human reviewer. "
-            "The requested action cannot continue."
-        ),
-        "waiting_for_human": False,
-    }
-
-
-async def approval_approved_node(
-    state: AgentState,
-) -> dict:
-    messages = list(
-        state.get(
-            "messages",
-            [],
-        )
-    )
-
-    messages.append(
-        {
-            "role": "system",
-            "content": (
-                f"Human approval #{state['approval_id']} "
-                "has been approved. Continue the workflow "
-                "using this verified approval state."
-            ),
-        }
-    )
-
-    return {
-        "messages": messages,
-        "waiting_for_human": False,
-    }
