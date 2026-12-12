@@ -31,6 +31,11 @@ class Settings(BaseSettings):
 
     openrouter_judge_model: str = "openrouter/free"
 
+    langfuse_public_key: str
+    langfuse_secret_key: str
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_tracing_environment: str = "development"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

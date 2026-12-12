@@ -1,6 +1,7 @@
 import json
 
 from fastapi import HTTPException
+from langfuse import get_client, observe
 
 from app.ai.client import openrouter_client
 from app.ai.graph.prompts import SYSTEM_PROMPT
@@ -11,7 +12,15 @@ from app.db.session import AsyncSessionLocal
 
 MAX_TOOL_ROUNDS = 9
 
+langfuse = get_client()
 
+
+@observe(
+    name="langgraph-agent",
+    as_type="agent",
+    capture_input=False,
+    capture_output=False,
+)
 async def agent_node(
     state: AgentState,
 ) -> dict:
@@ -35,6 +44,13 @@ async def agent_node(
     if tool_rounds >= MAX_TOOL_ROUNDS:
         raise RuntimeError("Maximum number of tool calling rounds exceeded")
 
+    langfuse.update_current_span(
+        input={
+            "tool_round": tool_rounds + 1,
+            "message_count": len(messages),
+        }
+    )
+
     response = await openrouter_client.chat.completions.create(
         model=settings.openrouter_chat_model,
         messages=[
@@ -55,13 +71,27 @@ async def agent_node(
         exclude_none=True,
     )
 
+    updated_messages = [
+        *messages,
+        assistant_message,
+    ]
+
     update: dict = {
-        "messages": [
-            *messages,
-            assistant_message,
-        ],
+        "messages": updated_messages,
         "tool_rounds": tool_rounds + 1,
     }
+
+    tool_call_names = []
+
+    if message.tool_calls:
+        tool_call_names = [tool_call.function.name for tool_call in message.tool_calls]
+
+    langfuse.update_current_span(
+        output={
+            "has_tool_calls": bool(message.tool_calls),
+            "tool_calls": tool_call_names,
+        }
+    )
 
     if not message.tool_calls:
         if not message.content:
@@ -72,6 +102,12 @@ async def agent_node(
     return update
 
 
+@observe(
+    name="langgraph-tools",
+    as_type="chain",
+    capture_input=False,
+    capture_output=False,
+)
 async def tools_node(
     state: AgentState,
 ) -> dict:
@@ -82,6 +118,13 @@ async def tools_node(
     tool_calls = last_message.get(
         "tool_calls",
         [],
+    )
+
+    langfuse.update_current_span(
+        input={
+            "tool_count": len(tool_calls),
+            "tools": [tool_call["function"]["name"] for tool_call in tool_calls],
+        }
     )
 
     tool_messages: list[dict] = []
@@ -103,36 +146,53 @@ async def tools_node(
             except json.JSONDecodeError:
                 arguments = {}
 
-            try:
-                result = await execute_tool(
-                    db=db,
-                    tool_name=tool_name,
-                    arguments=arguments,
-                )
+            with langfuse.start_as_current_observation(
+                name=tool_name,
+                as_type="tool",
+                input=arguments,
+            ) as tool_span:
+                try:
+                    result = await execute_tool(
+                        db=db,
+                        tool_name=tool_name,
+                        arguments=arguments,
+                    )
 
-                tool_result = {
-                    "success": True,
-                    "data": result,
-                }
+                    tool_result = {
+                        "success": True,
+                        "data": result,
+                    }
 
-                if tool_name == "create_refund_approval" and isinstance(result, dict):
-                    approval_id = result.get("id")
-                    approval_status = result.get("status")
+                    tool_span.update(
+                        output=tool_result,
+                    )
 
-            except (
-                HTTPException,
-                ValueError,
-                KeyError,
-                TypeError,
-            ) as exc:
-                error_message = (
-                    exc.detail if isinstance(exc, HTTPException) else str(exc)
-                )
+                    if tool_name == "create_refund_approval" and isinstance(
+                        result, dict
+                    ):
+                        approval_id = result.get("id")
+                        approval_status = result.get("status")
 
-                tool_result = {
-                    "success": False,
-                    "error": error_message,
-                }
+                except (
+                    HTTPException,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                ) as exc:
+                    error_message = (
+                        exc.detail if isinstance(exc, HTTPException) else str(exc)
+                    )
+
+                    tool_result = {
+                        "success": False,
+                        "error": error_message,
+                    }
+
+                    tool_span.update(
+                        output=tool_result,
+                        level="ERROR",
+                        status_message=error_message,
+                    )
 
             tool_messages.append(
                 {
@@ -157,5 +217,13 @@ async def tools_node(
 
     if approval_status is not None:
         update["approval_status"] = approval_status
+
+    langfuse.update_current_span(
+        output={
+            "executed_tools": len(tool_messages),
+            "approval_id": approval_id,
+            "approval_status": approval_status,
+        }
+    )
 
     return update

@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from langfuse import get_client, observe
 
 from app.ai.graph.workflow import ai_workflow
 from app.ai.schemas import AIRequest, AIResponse
@@ -8,14 +9,28 @@ router = APIRouter(
     tags=["AI"],
 )
 
+langfuse = get_client()
+
 
 @router.post(
     "/answer",
     response_model=AIResponse,
 )
+@observe(
+    name="ai-answer",
+    as_type="agent",
+    capture_input=False,
+    capture_output=False,
+)
 async def answer(
     data: AIRequest,
 ) -> AIResponse:
+    langfuse.update_current_span(
+        input={
+            "question": data.question,
+        }
+    )
+
     result = await ai_workflow.ainvoke(
         {
             "question": data.question,
@@ -26,14 +41,32 @@ async def answer(
     approval_status = result.get("approval_status")
 
     if approval_status == "pending":
-        return AIResponse(
+        response = AIResponse(
             status="approval_required",
             answer=result["answer"],
             approval_id=result.get("approval_id"),
         )
 
-    return AIResponse(
+        langfuse.update_current_span(
+            output=response.model_dump(),
+            metadata={
+                "workflow_result": "approval_required",
+            },
+        )
+
+        return response
+
+    response = AIResponse(
         status="completed",
         answer=result["answer"],
         approval_id=result.get("approval_id"),
     )
+
+    langfuse.update_current_span(
+        output=response.model_dump(),
+        metadata={
+            "workflow_result": "completed",
+        },
+    )
+
+    return response
