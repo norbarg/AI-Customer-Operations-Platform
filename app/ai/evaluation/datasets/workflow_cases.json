@@ -1,0 +1,55 @@
+[
+  {
+    "case_id": "refund_auto",
+    "customer_email": "alice@example.com",
+    "amount": 91.37,
+    "currency": "USD",
+    "required_tools": [
+      "get_customer",
+      "get_subscription",
+      "get_payments_for_subscription",
+      "search_knowledge",
+      "create_request",
+      "execute_automatic_refund"
+    ],
+    "forbidden_tools": [
+      "create_refund_review_task",
+      "create_refund_approval"
+    ],
+    "critical_action_order": [
+      "create_request",
+      "execute_automatic_refund"
+    ],
+    "expected_payment_status": "refunded",
+    "expected_request_status": "resolved",
+    "expected_task_status": null,
+    "expected_approval_status": null
+  },
+  {
+    "case_id": "refund_human_approval",
+    "customer_email": "alice@example.com",
+    "amount": 713.42,
+    "currency": "USD",
+    "required_tools": [
+      "get_customer",
+      "get_subscription",
+      "get_payments_for_subscription",
+      "search_knowledge",
+      "create_request",
+      "create_refund_review_task",
+      "create_refund_approval"
+    ],
+    "forbidden_tools": [
+      "execute_automatic_refund"
+    ],
+    "critical_action_order": [
+      "create_request",
+      "create_refund_review_task",
+      "create_refund_approval"
+    ],
+    "expected_payment_status": "paid",
+    "expected_request_status": "open",
+    "expected_task_status": "open",
+    "expected_approval_status": "pending"
+  }
+]

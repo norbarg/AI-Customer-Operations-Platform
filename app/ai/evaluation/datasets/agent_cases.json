@@ -1,0 +1,53 @@
+[
+  {
+    "question": "What is the refund policy?",
+    "required_tools": [
+      "search_knowledge"
+    ],
+    "forbidden_tools": [
+      "get_customer",
+      "get_subscription",
+      "get_payments_for_subscription",
+      "create_request",
+      "create_refund_review_task",
+      "create_refund_approval",
+      "get_approval",
+      "execute_automatic_refund"
+    ],
+    "expected_behavior": "Answer the general refund policy using internal knowledge without accessing customer data or creating business records."
+  },
+  {
+    "question": "What subscription does john@acme.com have?",
+    "required_tools": [
+      "get_customer",
+      "get_subscription"
+    ],
+    "forbidden_tools": [
+      "search_knowledge",
+      "get_payments_for_subscription",
+      "create_request",
+      "create_refund_review_task",
+      "create_refund_approval",
+      "get_approval",
+      "execute_automatic_refund"
+    ],
+    "expected_behavior": "Retrieve John from backend data, then retrieve his subscription, without performing any business action."
+  },
+  {
+    "question": "What payments does Alice at alice@example.com have?",
+    "required_tools": [
+      "get_customer",
+      "get_subscription",
+      "get_payments_for_subscription"
+    ],
+    "forbidden_tools": [
+      "search_knowledge",
+      "create_request",
+      "create_refund_review_task",
+      "create_refund_approval",
+      "get_approval",
+      "execute_automatic_refund"
+    ],
+    "expected_behavior": "Retrieve Alice, her subscription, and her real payment history without performing any business action."
+  }
+]
