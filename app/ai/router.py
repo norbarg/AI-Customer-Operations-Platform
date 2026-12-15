@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from langfuse import get_client, observe
+from langfuse import get_client, observe, propagate_attributes
 
 from app.ai.graph.workflow import ai_workflow
 from app.ai.schemas import AIRequest, AIResponse
@@ -25,24 +25,52 @@ langfuse = get_client()
 async def answer(
     data: AIRequest,
 ) -> AIResponse:
-    langfuse.update_current_span(
-        input={
-            "question": data.question,
-        }
-    )
+    with propagate_attributes(
+        trace_name="ai-answer",
+        tags=[
+            "ai",
+            "langgraph",
+            "customer-operations",
+        ],
+        metadata={
+            "endpoint": "/ai/answer",
+            "workflow": "customer-operations",
+        },
+    ):
+        langfuse.update_current_span(
+            input={
+                "question": data.question,
+            }
+        )
 
-    result = await ai_workflow.ainvoke(
-        {
-            "question": data.question,
-            "tool_rounds": 0,
-        }
-    )
+        result = await ai_workflow.ainvoke(
+            {
+                "question": data.question,
+                "tool_rounds": 0,
+            }
+        )
 
-    approval_status = result.get("approval_status")
+        approval_status = result.get("approval_status")
 
-    if approval_status == "pending":
+        if approval_status == "pending":
+            response = AIResponse(
+                status="approval_required",
+                answer=result["answer"],
+                approval_id=result.get("approval_id"),
+            )
+
+            langfuse.update_current_span(
+                output=response.model_dump(),
+                metadata={
+                    "workflow_result": ("approval_required"),
+                    "approval_id": result.get("approval_id"),
+                },
+            )
+
+            return response
+
         response = AIResponse(
-            status="approval_required",
+            status="completed",
             answer=result["answer"],
             approval_id=result.get("approval_id"),
         )
@@ -50,23 +78,9 @@ async def answer(
         langfuse.update_current_span(
             output=response.model_dump(),
             metadata={
-                "workflow_result": "approval_required",
+                "workflow_result": "completed",
+                "approval_id": result.get("approval_id"),
             },
         )
 
         return response
-
-    response = AIResponse(
-        status="completed",
-        answer=result["answer"],
-        approval_id=result.get("approval_id"),
-    )
-
-    langfuse.update_current_span(
-        output=response.model_dump(),
-        metadata={
-            "workflow_result": "completed",
-        },
-    )
-
-    return response
