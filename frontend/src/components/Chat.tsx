@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Customer, Payment } from '../types/operations'
 import type { AIResponse } from '../types/ai'
+import { ApiError } from '../api/client'
 import { Icon } from './UI'
 
 type Message = { text: string, role: 'user' | 'assistant' | 'error', result?: AIResponse }
@@ -10,11 +11,13 @@ interface Props {
   payment?: Payment
   draft: string
   edit: (value: string) => void
-  send: (question: string) => Promise<AIResponse | undefined>
+  send: (question: string) => Promise<AIResponse>
+  clearCustomer: () => void
+  clearPayment: () => void
   busy: boolean
 }
 
-export function Chat({ customer, payment, draft, edit, send, busy }: Props) {
+export function Chat({ customer, payment, draft, edit, send, busy, clearCustomer, clearPayment }: Props) {
   const key = 'operations:chat:' + (customer?.id ?? 'general')
   const [messages, setMessages] = useState<Message[]>(() => {
     try { return JSON.parse(sessionStorage.getItem(key) || '[]') } catch { return [] }
@@ -28,27 +31,43 @@ export function Chat({ customer, payment, draft, edit, send, busy }: Props) {
   }, [messages, waiting, key])
 
   async function submit() {
-    const text = draft.trim()
-    if (!text || busy || waiting) return
+    const text = draft
+    if (!text.trim() || busy || waiting) return
     edit('')
     setWaiting(true)
     setMessages(old => [...old, {role:'user', text}])
-    const result = await send(text)
-    setMessages(old => [...old, result ? {role:'assistant', text:result.answer, result} :
-      {role:'error', text:'AI service unavailable. Check the latest records before trying again.'}])
-    setWaiting(false)
+    try {
+      const result = await send(text)
+      setMessages(old => [...old, {role:'assistant', text:result.answer, result}])
+    } catch (error) {
+      const message = error instanceof ApiError && !/^HTTP (429|5\d\d)$/.test(error.message)
+        ? error.message : 'AI service unavailable. Check the latest records before trying again.'
+      setMessages(old => [...old, {role:'error', text:message}])
+    } finally {
+      setWaiting(false)
+    }
   }
 
-  const who = customer && customer.name + ' (' + customer.email + ')'
   const actions = [
-    ['payments', 'Show payments', who && 'Show payments for ' + who + '.'],
+    ['payments', 'Show payments', customer && 'Show payments for this customer.'],
     ['book', 'Refund policy', 'What is our refund policy?'],
-    ['customers', 'Check customer', who && 'Check the customer profile and subscription for ' + who + '.'],
-    ['refund', 'Refund payment', who && payment && `${who} wants a refund for payment #${payment.id} (${payment.amount} ${payment.currency}). Handle it according to company policy.`],
+    ['customers', 'Check customer', customer && 'Check this customer’s profile and subscription.'],
+    ['refund', 'Refund payment', payment && 'Refund this payment according to company policy.'],
   ] as const
 
   return <section className="chat card">
-    <h2><Icon name="spark"/>AI Assistant {customer && <small>{customer.name}</small>}</h2>
+    <h2><Icon name="spark"/>AI Assistant</h2>
+    <div className="ai-context" role="status">
+      <b>AI context</b>
+      {customer ? <button type="button" disabled={busy} onClick={clearCustomer}
+        title="Clear customer and payment" aria-label="Clear customer and payment">
+        <span>{customer.name} · {customer.email}</span><Icon name="close"/>
+      </button> : 'No customer selected'}
+      {payment && <button type="button" disabled={busy} onClick={clearPayment}
+        title="Clear payment" aria-label="Clear payment">
+        Payment #{payment.id}<Icon name="close"/>
+      </button>}
+    </div>
     <div className="history" ref={log} role="log">
       {!messages.length && <div className="welcome">
         <div className="orbit"><Icon name="spark"/></div>

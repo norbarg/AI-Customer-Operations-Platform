@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { customers, loadOperations, review, type Decision, type List, type Operations } from './api/client'
 import { askAI } from './api/ai'
-import type { Customer, Approval, Payment } from './types/operations'
+import type { Customer, Approval } from './types/operations'
 import { Chat } from './components/Chat'
 import { Billing } from './components/Billing'
 import { Avatar, Badge, Icon } from './components/UI'
@@ -11,7 +11,7 @@ import './App.css'
 async function snapshot(selected: Customer | undefined, signal: AbortSignal) {
   const people = await customers(signal)
   const customer = people.error ? selected :
-    people.items.find(c => c.id === selected?.id) ?? people.items[0]
+    people.items.find(c => c.id === selected?.id)
   const data = await loadOperations(customer?.id, signal)
   return {people, customer, data}
 }
@@ -75,7 +75,7 @@ export default function App() {
     return () => controller.abort()
   }, [])
 
-  async function refresh(next = customer, afterAI?: {approval?: number | null}) {
+  async function refresh(next: Customer | null | undefined = customer, afterAI?: {approval?: number | null}) {
     setLoading(true)
     const switching = next?.id !== customer?.id
     if (switching) {
@@ -83,25 +83,28 @@ export default function App() {
       select({})
       setState(undefined)
     }
-    const result = await snapshot(next, new AbortController().signal)
+    const result = await snapshot(next ?? undefined, new AbortController().signal)
     setState(result)
+    const paymentMissing = selection.payment != null && !result.data.payments.error &&
+      !result.data.payments.items.some(p => p.id === selection.payment)
     if (result.customer?.id !== next?.id) {
       setDraft('')
       select({})
-    } else if (afterAI) {
+    } else if (paymentMissing && !switching) {
+      select(current => ({...current, payment: undefined}))
+    } else if (afterAI && !result.data.requests.error) {
       const approval = result.data.approvals.items.find(a => a.id === afterAI.approval)
       const changed = result.data.requests.items.find(r =>
         !data?.requests.items.some(old => old.id === r.id && old.status === r.status))
-      const changedPayment = result.data.payments.items.find(p =>
-        data?.payments.items.some(old => old.id === p.id && old.status !== p.status))
-      if (approval || changed || changedPayment) select({
+      if (approval || changed) select({
         request: approval?.request_id ?? changed?.id,
         approval: approval?.id,
-        payment: approval ? undefined : changedPayment?.id,
+        payment: selection.payment,
       })
     }
     const failed = result.people.error || Object.values(result.data).some(group => group.error)
-    setNotice(failed ? 'Some data unavailable' : switching ? '' : 'Backend state refreshed')
+    setNotice(failed ? 'Some data unavailable' : switching ? '' :
+      paymentMissing ? 'Selected payment is no longer available.' : 'Backend state refreshed')
     setLoading(false)
     return result
   }
@@ -122,10 +125,14 @@ export default function App() {
   async function send(question: string) {
     setNotice('')
     setAction('Waiting for AI…')
-    const result = await askAI({question}).catch(() => undefined)
-    await refresh(customer, {approval: result?.approval_id})
-    setAction('')
-    return result
+    let result
+    try {
+      result = await askAI(question, customer, payment)
+      return result
+    } finally {
+      await refresh(customer, result ? {approval: result.approval_id} : undefined)
+      setAction('')
+    }
   }
 
   async function decide(a: Approval, decision: Decision) {
@@ -142,13 +149,11 @@ export default function App() {
     (selection.payment == null ? data?.requests.items[0] : undefined)
   const linked = data?.approvals.items.filter(a => a.request_id === request?.id) ?? []
   const focus = linked.find(a => a.id === selection.approval) ?? linked[0]
-  const paymentId = selection.payment ?? focus?.payload.payment_id
-  const payment = data?.payments.items.find(p => p.id === paymentId) ??
-    (paymentId == null ? data?.payments.items[0] : undefined)
+  const payment = data?.payments.items.find(p => p.id === selection.payment)
+  const casePayment = data?.payments.items.find(p => p.id === focus?.payload.payment_id)
 
-  function usePayment(p: Payment) {
-    if (!customer) return
-    setDraft(`${customer.name} (${customer.email}) wants a refund for payment #${p.id} (${p.amount} ${p.currency}). Handle it according to company policy.`)
+  function usePayment() {
+    setDraft('Refund this payment according to company policy.')
     document.getElementById('question')?.focus()
   }
 
@@ -176,8 +181,10 @@ export default function App() {
         select={c => {if (c.id !== customer?.id) void refresh(c)}}/>
       {billing && customer && data && <Billing customer={customer} subscription={data.subscriptions.items[0]}
         close={() => setBilling(false)} saved={billingSaved}/>}
-      <Chat key={customer?.id ?? 'general'} customer={customer} payment={payment} draft={draft} edit={setDraft} busy={busy} send={send}/>
-      <Case key={request?.id ?? 'none'} {...props}/>
+      <Chat key={customer?.id ?? 'general'} customer={customer} payment={payment} draft={draft} edit={setDraft}
+        busy={busy} send={send} clearCustomer={() => refresh(null)}
+        clearPayment={() => select({...selection, payment:undefined})}/>
+      <Case key={request?.id ?? 'none'} {...props} payment={casePayment ?? payment}/>
       <Records {...props} tab={tab} setTab={setTab} usePayment={usePayment}/>
     </main>
   </>

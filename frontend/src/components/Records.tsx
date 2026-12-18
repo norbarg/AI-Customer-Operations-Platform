@@ -80,7 +80,7 @@ export function Case(props: Props) {
           subtitle={p.amount + ' ' + p.currency} status={p.status}>
           {p.external_id} · Subscription #{p.subscription_id} · {date(p.paid_at)}
           {p.fraud_flagged && ' · Fraud flagged'}
-        </Item> : <p>{data.payments.error || 'No payment available'}</p>}
+        </Item> : <p>{data.payments.error || (data.payments.items.length ? 'No payment selected' : 'No payment available')}</p>}
       </>}
     </div>
   </section>
@@ -95,7 +95,7 @@ const columns = {
 
 export type Tab = keyof typeof columns
 
-export function Records(props: Props & {usePayment:(p:Payment) => void, tab: Tab, setTab:(tab:Tab) => void}) {
+export function Records(props: Props & {usePayment:() => void, tab: Tab, setTab:(tab:Tab) => void}) {
   const {tab,setTab} = props
   const {data,select,selection,request,payment,busy} = props
   const group = data?.[tab]
@@ -127,7 +127,7 @@ export function Records(props: Props & {usePayment:(p:Payment) => void, tab: Tab
           {tab === 'payments' && data.payments.items.map(p => row(p.id,p.id === payment?.id,() => choosePayment(p),[
             <b>{p.amount} {p.currency}</b>, <Badge status={p.status}/>, <span title={p.external_id ?? ''}>{p.external_id || '—'}</span>,
             new Date(p.paid_at).toLocaleString('en-US', {dateStyle:'medium', timeStyle:'short'}),
-            <button disabled={busy} onClick={e => {e.stopPropagation(); choosePayment(p); props.usePayment(p)}}>Use in chat <Icon name="arrow"/></button>,
+            <button disabled={busy} onClick={e => {e.stopPropagation(); choosePayment(p); props.usePayment()}}>Use in chat <Icon name="arrow"/></button>,
           ]))}
           {tab === 'requests' && data.requests.items.map(r => row(r.id,r.id === request?.id,() => select({request:r.id}),[
             <span title={r.content}>{r.subject}</span>, <Badge status={r.status}/>,r.type,r.priority,date(r.created_at),

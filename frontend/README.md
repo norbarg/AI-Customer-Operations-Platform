@@ -21,7 +21,7 @@ Open http://localhost:5173. Development CORS allows this exact origin when backe
 ## Workspace
 
 - Select a customer and inspect their subscription and records. Click a row to focus the case. Expand the case items for details.
-- Quick actions only fill the composer. Send submits the visible question. Chat history is kept per customer in session storage. FastAPI receives only the current question.
+- Quick actions only fill the composer. Send submits the original question with separate `customer_email` and `payment_id` fields. Each defaults to `null`. Select a payment row to include it. Use the × buttons in **AI context** to clear the payment or both selections. Chat history stays in session storage per customer.
 - Choose a reviewer for pending approvals. A single active reviewer is preselected. Approve and Reject submit real decisions. The workspace fetches fresh records after each decision and AI request.
 - Approvals identify payments through their payload. Requests without an approval have no structured payment ID. In this case the selected payment is labelled separately.
 

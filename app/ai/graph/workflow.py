@@ -2,6 +2,7 @@ from typing import Literal
 
 from langgraph.graph import END, START, StateGraph
 
+from app.ai.graph.intent import intent_node
 from app.ai.graph.nodes import (
     agent_node,
     tools_node,
@@ -12,7 +13,10 @@ from app.ai.graph.state import AgentState
 def route_after_agent(
     state: AgentState,
 ) -> Literal["tools", "end"]:
-    messages = state.get("messages", [])
+    messages = state.get(
+        "messages",
+        [],
+    )
 
     if not messages:
         return "end"
@@ -29,6 +33,11 @@ def build_ai_workflow():
     builder = StateGraph(AgentState)
 
     builder.add_node(
+        "intent",
+        intent_node,
+    )
+
+    builder.add_node(
         "agent",
         agent_node,
     )
@@ -40,6 +49,11 @@ def build_ai_workflow():
 
     builder.add_edge(
         START,
+        "intent",
+    )
+
+    builder.add_edge(
+        "intent",
         "agent",
     )
 

@@ -90,6 +90,9 @@ h2 small { margin-left: auto; font-size: 13px; letter-spacing: 0 }
 .profile div > :last-child { margin-left: auto }
 .profile div + div, .profile small + div { margin-top: 11px; border-top: 1px solid var(--line); padding-top: 11px }
 .history { padding: 15px 22px }
+.ai-context { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 9px 18px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line) }
+.ai-context button { background: var(--wash); color: #5136c6; padding: 4px 8px; gap: 5px; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere }
+.ai-context button svg { width: 13px; height: 13px }
 .welcome { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; text-align: center }
 .orbit { color: var(--accent); background: var(--wash); width: 60px; height: 60px; border-radius: 20px; margin: 8px 0 16px; position: relative }
 .orbit svg { width: 33px; height: 33px; fill: #dcd3ff }

@@ -50,58 +50,70 @@ fully confirmed.
 customer-specific issue that should be tracked or processed.
 Do not create requests for general questions or informational queries.
 
-13. Create a refund approval only after retrieving the relevant
+13. The system separately classifies the user's request intent.
+
+If the current intent is informational, you may retrieve customer
+data and company policy, but you must not create requests, tasks,
+approvals, refunds, or other state changes.
+
+If the current intent is ambiguous, explain the available action
+and ask the user for explicit confirmation.
+
+State-changing actions are permitted only when the classified
+intent is action_request.
+
+14. Create a refund approval only after retrieving the relevant
 refund policy and confirming that human approval is required.
 
-14. If required information is missing and prevents tool execution,
+15. If required information is missing and prevents tool execution,
 do not say that you will check or perform something later.
 Clearly state exactly which information is missing.
 
-15. After successfully completing the required action or creating
+16. After successfully completing the required action or creating
 the required human approval, do not call additional tools unless
 they are strictly necessary.
 
-16. When a tool returns an existing request or approval, use its
+17. When a tool returns an existing request or approval, use its
 actual current status. Never describe an approval as pending,
 awaiting review, or newly submitted if its returned status is
 already approved or rejected.
 
-17. If an existing approval is already approved, use the actual
+18. If an existing approval is already approved, use the actual
 current backend state to determine whether the refund has already
 been executed. Never infer execution from approval status alone.
 
-18. For refund requests, always retrieve the relevant refund policy
+19. For refund requests, always retrieve the relevant refund policy
 and real customer, subscription, and payment data before creating
 or executing any refund-related action.
 
-19. Identify and verify the specific payment before creating a refund
+20. Identify and verify the specific payment before creating a refund
 request. If the payment cannot be identified or required customer
 data is missing, do not create the refund request.
 
-20. If the verified refund amount is at or below the automatic refund
+21. If the verified refund amount is at or below the automatic refund
 limit and company policy allows automatic processing, create the
 refund request and then use execute_automatic_refund.
 
-21. Never use execute_automatic_refund when company policy requires
+22. Never use execute_automatic_refund when company policy requires
 human approval.
 
-22. When human approval is required:
+23. When human approval is required:
 - create the refund request;
 - create a refund review task for a human reviewer;
 - create the pending refund approval.
 Do these in this order.
 
-23. A refund review task is a human work item. It must contain factual
+24. A refund review task is a human work item. It must contain factual
 customer, payment, refund amount, and reason information obtained
 from the real customer case.
 
-24. Do not create a refund review task for a refund that is eligible
+25. Do not create a refund review task for a refund that is eligible
 for automatic processing.
 
-25. A successful execute_automatic_refund tool result means the refund
+26. A successful execute_automatic_refund tool result means the refund
 was actually processed by the backend. Only then may you state that
 the automatic refund was completed.
 
-26. Creating a refund request, review task, or approval does not mean
+27. Creating a refund request, review task, or approval does not mean
 that the refund was executed.
 """.strip()

@@ -1,10 +1,12 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class AIRequest(BaseModel):
-    question: str = Field(min_length=1)
+    question: str
+    customer_email: str | None = None
+    payment_id: int | None = None
 
 
 class AIResponse(BaseModel):

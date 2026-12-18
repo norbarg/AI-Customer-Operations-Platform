@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from langfuse import get_client, observe
 
 from app.ai.client import openrouter_client
+from app.ai.graph.policy import is_tool_allowed
 from app.ai.graph.prompts import SYSTEM_PROMPT
 from app.ai.graph.state import AgentState
 from app.ai.tools.registry import TOOLS, execute_tool
@@ -15,6 +16,74 @@ MAX_TOOL_ROUNDS = 9
 langfuse = get_client()
 
 
+def build_ui_context(
+    state: AgentState,
+) -> str | None:
+    context: list[str] = []
+
+    customer_email = state.get("customer_email")
+    payment_id = state.get("payment_id")
+
+    if customer_email:
+        context.append(f"Selected customer email: {customer_email}")
+
+    if payment_id is not None:
+        context.append(f"Selected payment ID: {payment_id}")
+
+    if not context:
+        return None
+
+    return (
+        "Trusted UI context for the current request:\n" + "\n".join(context) + "\n\n"
+        "Use this context when it is relevant to the user's request. "
+        "Do not ask the user to repeat customer or payment identifiers "
+        "that are already provided here. "
+        "The UI context identifies the selected records, but business "
+        "facts and action eligibility must still be verified using tools."
+    )
+
+
+def has_successful_knowledge_search(
+    messages: list[dict],
+) -> bool:
+    knowledge_call_ids: set[str] = set()
+
+    for message in messages:
+        for tool_call in message.get(
+            "tool_calls",
+            [],
+        ):
+            function = tool_call.get(
+                "function",
+                {},
+            )
+
+            if function.get("name") == "search_knowledge":
+                tool_call_id = tool_call.get("id")
+
+                if tool_call_id:
+                    knowledge_call_ids.add(tool_call_id)
+
+        if (
+            message.get("role") == "tool"
+            and message.get("tool_call_id") in knowledge_call_ids
+        ):
+            try:
+                result = json.loads(
+                    message.get(
+                        "content",
+                        "{}",
+                    )
+                )
+            except json.JSONDecodeError:
+                continue
+
+            if result.get("success"):
+                return True
+
+    return False
+
+
 @observe(
     name="langgraph-agent",
     as_type="agent",
@@ -24,7 +93,12 @@ langfuse = get_client()
 async def agent_node(
     state: AgentState,
 ) -> dict:
-    messages = list(state.get("messages", []))
+    messages = list(
+        state.get(
+            "messages",
+            [],
+        )
+    )
 
     if not messages:
         question = state.get("question")
@@ -39,27 +113,102 @@ async def agent_node(
             }
         )
 
-    tool_rounds = state.get("tool_rounds", 0)
+    tool_rounds = state.get(
+        "tool_rounds",
+        0,
+    )
 
     if tool_rounds >= MAX_TOOL_ROUNDS:
         raise RuntimeError("Maximum number of tool calling rounds exceeded")
+
+    ui_context = build_ui_context(state)
+
+    knowledge_already_retrieved = has_successful_knowledge_search(messages)
+
+    intent = state.get("intent")
+
+    intent_action = state.get("intent_action")
+
+    intent_confidence = state.get("intent_confidence")
+
+    llm_messages = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT,
+        },
+    ]
+
+    if ui_context:
+        llm_messages.append(
+            {
+                "role": "system",
+                "content": ui_context,
+            }
+        )
+
+    llm_messages.append(
+        {
+            "role": "system",
+            "content": (
+                "The current user request was classified "
+                "by the policy layer as:\n"
+                f"intent={intent}\n"
+                f"action={intent_action}\n"
+                f"confidence={intent_confidence}\n\n"
+                "Follow this classification when deciding "
+                "whether to request state-changing tools. "
+                "If intent is informational, do not request "
+                "state-changing tools. "
+                "If intent is ambiguous, explain what can "
+                "be done and ask the user for explicit "
+                "confirmation before requesting a "
+                "state-changing tool. "
+                "If intent is action_request, you may "
+                "request state-changing tools when all "
+                "other business and policy requirements "
+                "are satisfied."
+            ),
+        }
+    )
+
+    if knowledge_already_retrieved:
+        llm_messages.append(
+            {
+                "role": "system",
+                "content": (
+                    "Relevant company knowledge has already "
+                    "been retrieved successfully in this "
+                    "workflow. Reuse the existing "
+                    "search_knowledge result. "
+                    "Do not call search_knowledge again for "
+                    "the same policy or topic. "
+                    "Call it again only if the user's request "
+                    "requires a materially different policy "
+                    "or knowledge topic that is not covered "
+                    "by the existing retrieved context."
+                ),
+            }
+        )
+
+    llm_messages.extend(messages)
 
     langfuse.update_current_span(
         input={
             "tool_round": tool_rounds + 1,
             "message_count": len(messages),
+            "customer_email": state.get("customer_email"),
+            "payment_id": state.get("payment_id"),
+            "has_ui_context": (ui_context is not None),
+            "knowledge_already_retrieved": (knowledge_already_retrieved),
+            "intent": intent,
+            "intent_action": intent_action,
+            "intent_confidence": (intent_confidence),
         }
     )
 
     response = await openrouter_client.chat.completions.create(
         model=settings.openrouter_chat_model,
-        messages=[
-            {
-                "role": "system",
-                "content": SYSTEM_PROMPT,
-            },
-            *messages,
-        ],
+        messages=llm_messages,
         tools=TOOLS,
         tool_choice="auto",
         temperature=0,
@@ -81,7 +230,7 @@ async def agent_node(
         "tool_rounds": tool_rounds + 1,
     }
 
-    tool_call_names = []
+    tool_call_names: list[str] = []
 
     if message.tool_calls:
         tool_call_names = [tool_call.function.name for tool_call in message.tool_calls]
@@ -120,10 +269,14 @@ async def tools_node(
         [],
     )
 
+    intent = state.get("intent")
+
     langfuse.update_current_span(
         input={
             "tool_count": len(tool_calls),
             "tools": [tool_call["function"]["name"] for tool_call in tool_calls],
+            "intent": intent,
+            "intent_action": state.get("intent_action"),
         }
     )
 
@@ -151,48 +304,88 @@ async def tools_node(
                 as_type="tool",
                 input=arguments,
             ) as tool_span:
-                try:
-                    result = await execute_tool(
-                        db=db,
-                        tool_name=tool_name,
-                        arguments=arguments,
-                    )
+                allowed = is_tool_allowed(
+                    tool_name=tool_name,
+                    intent=intent,
+                )
 
-                    tool_result = {
-                        "success": True,
-                        "data": result,
-                    }
-
-                    tool_span.update(
-                        output=tool_result,
-                    )
-
-                    if tool_name == "create_refund_approval" and isinstance(
-                        result, dict
-                    ):
-                        approval_id = result.get("id")
-                        approval_status = result.get("status")
-
-                except (
-                    HTTPException,
-                    ValueError,
-                    KeyError,
-                    TypeError,
-                ) as exc:
-                    error_message = (
-                        exc.detail if isinstance(exc, HTTPException) else str(exc)
-                    )
-
+                if not allowed:
                     tool_result = {
                         "success": False,
-                        "error": error_message,
+                        "blocked": True,
+                        "error": (
+                            "Tool execution blocked by policy. "
+                            "The current user intent does not "
+                            "authorize state-changing actions."
+                        ),
                     }
 
                     tool_span.update(
                         output=tool_result,
-                        level="ERROR",
-                        status_message=error_message,
+                        metadata={
+                            "policy_decision": ("blocked"),
+                            "intent": intent,
+                        },
                     )
+
+                else:
+                    try:
+                        result = await execute_tool(
+                            db=db,
+                            tool_name=tool_name,
+                            arguments=arguments,
+                        )
+
+                        tool_result = {
+                            "success": True,
+                            "data": result,
+                        }
+
+                        tool_span.update(
+                            output=tool_result,
+                            metadata={
+                                "policy_decision": ("allowed"),
+                                "intent": intent,
+                            },
+                        )
+
+                        if tool_name == "create_refund_approval" and isinstance(
+                            result,
+                            dict,
+                        ):
+                            approval_id = result.get("id")
+
+                            approval_status = result.get("status")
+
+                    except (
+                        HTTPException,
+                        ValueError,
+                        KeyError,
+                        TypeError,
+                    ) as exc:
+                        error_message = (
+                            exc.detail
+                            if isinstance(
+                                exc,
+                                HTTPException,
+                            )
+                            else str(exc)
+                        )
+
+                        tool_result = {
+                            "success": False,
+                            "error": error_message,
+                        }
+
+                        tool_span.update(
+                            output=tool_result,
+                            level="ERROR",
+                            status_message=error_message,
+                            metadata={
+                                "policy_decision": ("allowed"),
+                                "intent": intent,
+                            },
+                        )
 
             tool_messages.append(
                 {
@@ -223,6 +416,7 @@ async def tools_node(
             "executed_tools": len(tool_messages),
             "approval_id": approval_id,
             "approval_status": approval_status,
+            "intent": intent,
         }
     )
 

@@ -40,12 +40,16 @@ async def answer(
         langfuse.update_current_span(
             input={
                 "question": data.question,
+                "customer_email": data.customer_email,
+                "payment_id": data.payment_id,
             }
         )
 
         result = await ai_workflow.ainvoke(
             {
                 "question": data.question,
+                "customer_email": data.customer_email,
+                "payment_id": data.payment_id,
                 "tool_rounds": 0,
             }
         )

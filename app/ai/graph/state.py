@@ -1,4 +1,4 @@
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 
 class AgentState(TypedDict, total=False):
@@ -10,3 +10,21 @@ class AgentState(TypedDict, total=False):
 
     approval_id: int
     approval_status: str
+
+    customer_email: str | None
+    payment_id: int | None
+
+    intent: Literal[
+        "informational",
+        "action_request",
+        "ambiguous",
+    ]
+
+    intent_action: Literal[
+        "refund",
+        "cancel_subscription",
+        "create_request",
+        "none",
+    ]
+
+    intent_confidence: float
