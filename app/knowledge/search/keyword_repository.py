@@ -1,11 +1,21 @@
 import re
 
-from sqlalchemy import func, literal_column, select
+from sqlalchemy import (
+    func,
+    literal_column,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.knowledge.documents.chunks.chunk_models import DocumentChunk
-from app.knowledge.documents.models import Document
-from app.knowledge.search.schemas import SearchResult
+from app.knowledge.documents.chunks.chunk_models import (
+    DocumentChunk,
+)
+from app.knowledge.documents.models import (
+    Document,
+)
+from app.knowledge.search.schemas import (
+    SearchResult,
+)
 
 
 class KeywordSearchRepository:
@@ -25,6 +35,7 @@ class KeywordSearchRepository:
         db: AsyncSession,
         query: str,
         limit: int,
+        domains: list[str] | None = None,
     ) -> list[SearchResult]:
         english_config = literal_column("'english'::regconfig")
 
@@ -49,16 +60,20 @@ class KeywordSearchRepository:
             select(
                 DocumentChunk,
                 Document.title,
+                Document.knowledge_domain,
                 rank,
             )
             .join(
                 Document,
-                Document.id == DocumentChunk.document_id,
+                (Document.id == DocumentChunk.document_id),
             )
             .where(search_vector.op("@@")(search_query))
-            .order_by(rank.desc())
-            .limit(limit)
         )
+
+        if domains:
+            stmt = stmt.where(Document.knowledge_domain.in_(domains))
+
+        stmt = stmt.order_by(rank.desc()).limit(limit)
 
         result = await db.execute(stmt)
 
@@ -67,15 +82,17 @@ class KeywordSearchRepository:
         return [
             SearchResult(
                 chunk_id=chunk.id,
-                document_id=chunk.document_id,
-                document_title=document_title,
-                chunk_index=chunk.chunk_index,
+                document_id=(chunk.document_id),
+                document_title=(document_title),
+                knowledge_domain=(knowledge_domain),
+                chunk_index=(chunk.chunk_index),
                 content=chunk.content,
                 score=float(rank_value),
             )
             for (
                 chunk,
                 document_title,
+                knowledge_domain,
                 rank_value,
             ) in rows
         ]

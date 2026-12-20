@@ -43,45 +43,51 @@ def build_ui_context(
     )
 
 
-def has_successful_knowledge_search(
-    messages: list[dict],
-) -> bool:
-    knowledge_call_ids: set[str] = set()
+def get_retrieved_domains_context(
+    state: AgentState,
+) -> str | None:
+    domains = state.get(
+        "retrieved_knowledge_domains",
+        [],
+    )
 
-    for message in messages:
-        for tool_call in message.get(
-            "tool_calls",
-            [],
-        ):
-            function = tool_call.get(
-                "function",
-                {},
-            )
+    if not domains:
+        return None
 
-            if function.get("name") == "search_knowledge":
-                tool_call_id = tool_call.get("id")
+    formatted_domains = ", ".join(sorted(domains))
 
-                if tool_call_id:
-                    knowledge_call_ids.add(tool_call_id)
+    return (
+        "Company knowledge has already been successfully retrieved "
+        "for these domains in the current workflow:\n"
+        f"{formatted_domains}\n\n"
+        "Reuse the existing search results already present in the "
+        "conversation. Do not call search_knowledge again solely for "
+        "domains that have already been retrieved. "
+        "If additional company knowledge is genuinely required from "
+        "a different domain, request only that new domain."
+    )
 
-        if (
-            message.get("role") == "tool"
-            and message.get("tool_call_id") in knowledge_call_ids
-        ):
-            try:
-                result = json.loads(
-                    message.get(
-                        "content",
-                        "{}",
-                    )
-                )
-            except json.JSONDecodeError:
-                continue
 
-            if result.get("success"):
-                return True
+def extract_retrieved_domains(
+    result: dict,
+) -> set[str]:
+    if not result.get("found"):
+        return set()
 
-    return False
+    sources = result.get(
+        "sources",
+        [],
+    )
+
+    domains: set[str] = set()
+
+    for source in sources:
+        domain = source.get("knowledge_domain")
+
+        if domain:
+            domains.add(str(domain))
+
+    return domains
 
 
 @observe(
@@ -123,13 +129,18 @@ async def agent_node(
 
     ui_context = build_ui_context(state)
 
-    knowledge_already_retrieved = has_successful_knowledge_search(messages)
+    retrieved_domains_context = get_retrieved_domains_context(state)
 
     intent = state.get("intent")
 
     intent_action = state.get("intent_action")
 
     intent_confidence = state.get("intent_confidence")
+
+    retrieved_knowledge_domains = state.get(
+        "retrieved_knowledge_domains",
+        [],
+    )
 
     llm_messages = [
         {
@@ -171,22 +182,11 @@ async def agent_node(
         }
     )
 
-    if knowledge_already_retrieved:
+    if retrieved_domains_context:
         llm_messages.append(
             {
                 "role": "system",
-                "content": (
-                    "Relevant company knowledge has already "
-                    "been retrieved successfully in this "
-                    "workflow. Reuse the existing "
-                    "search_knowledge result. "
-                    "Do not call search_knowledge again for "
-                    "the same policy or topic. "
-                    "Call it again only if the user's request "
-                    "requires a materially different policy "
-                    "or knowledge topic that is not covered "
-                    "by the existing retrieved context."
-                ),
+                "content": (retrieved_domains_context),
             }
         )
 
@@ -194,14 +194,14 @@ async def agent_node(
 
     langfuse.update_current_span(
         input={
-            "tool_round": tool_rounds + 1,
+            "tool_round": (tool_rounds + 1),
             "message_count": len(messages),
             "customer_email": state.get("customer_email"),
             "payment_id": state.get("payment_id"),
             "has_ui_context": (ui_context is not None),
-            "knowledge_already_retrieved": (knowledge_already_retrieved),
+            "retrieved_knowledge_domains": (retrieved_knowledge_domains),
             "intent": intent,
-            "intent_action": intent_action,
+            "intent_action": (intent_action),
             "intent_confidence": (intent_confidence),
         }
     )
@@ -226,8 +226,8 @@ async def agent_node(
     ]
 
     update: dict = {
-        "messages": updated_messages,
-        "tool_rounds": tool_rounds + 1,
+        "messages": (updated_messages),
+        "tool_rounds": (tool_rounds + 1),
     }
 
     tool_call_names: list[str] = []
@@ -238,7 +238,7 @@ async def agent_node(
     langfuse.update_current_span(
         output={
             "has_tool_calls": bool(message.tool_calls),
-            "tool_calls": tool_call_names,
+            "tool_calls": (tool_call_names),
         }
     )
 
@@ -271,12 +271,20 @@ async def tools_node(
 
     intent = state.get("intent")
 
+    retrieved_domains = set(
+        state.get(
+            "retrieved_knowledge_domains",
+            [],
+        )
+    )
+
     langfuse.update_current_span(
         input={
             "tool_count": len(tool_calls),
             "tools": [tool_call["function"]["name"] for tool_call in tool_calls],
             "intent": intent,
             "intent_action": state.get("intent_action"),
+            "retrieved_knowledge_domains": (sorted(retrieved_domains)),
         }
     )
 
@@ -284,6 +292,9 @@ async def tools_node(
 
     approval_id: int | None = None
     approval_status: str | None = None
+
+    executed_tool_count = 0
+    skipped_knowledge_searches = 0
 
     async with AsyncSessionLocal() as db:
         for tool_call in tool_calls:
@@ -314,9 +325,11 @@ async def tools_node(
                         "success": False,
                         "blocked": True,
                         "error": (
-                            "Tool execution blocked by policy. "
-                            "The current user intent does not "
-                            "authorize state-changing actions."
+                            "Tool execution blocked "
+                            "by policy. "
+                            "The current user intent "
+                            "does not authorize "
+                            "state-changing actions."
                         ),
                     }
 
@@ -328,6 +341,123 @@ async def tools_node(
                         },
                     )
 
+                elif tool_name == "search_knowledge":
+                    requested_domains = set(
+                        arguments.get(
+                            "domains",
+                            [],
+                        )
+                    )
+
+                    new_domains = requested_domains - retrieved_domains
+
+                    if requested_domains and not new_domains:
+                        skipped_knowledge_searches += 1
+
+                        tool_result = {
+                            "success": True,
+                            "skipped": True,
+                            "reason": (
+                                "Knowledge for all "
+                                "requested domains has "
+                                "already been retrieved "
+                                "successfully in this "
+                                "workflow. Reuse the "
+                                "existing search results."
+                            ),
+                            "requested_domains": (sorted(requested_domains)),
+                            "already_retrieved_domains": (sorted(retrieved_domains)),
+                        }
+
+                        tool_span.update(
+                            output=tool_result,
+                            metadata={
+                                "policy_decision": ("allowed"),
+                                "retrieval_decision": ("skipped_duplicate"),
+                                "intent": intent,
+                            },
+                        )
+
+                    else:
+                        search_arguments = dict(arguments)
+
+                        if new_domains:
+                            search_arguments["domains"] = sorted(new_domains)
+
+                        try:
+                            result = await execute_tool(
+                                db=db,
+                                tool_name=(tool_name),
+                                arguments=(search_arguments),
+                            )
+
+                            executed_tool_count += 1
+
+                            newly_retrieved = (
+                                extract_retrieved_domains(result)
+                                if isinstance(
+                                    result,
+                                    dict,
+                                )
+                                else set()
+                            )
+
+                            retrieved_domains.update(newly_retrieved)
+
+                            tool_result = {
+                                "success": True,
+                                "data": result,
+                            }
+
+                            tool_span.update(
+                                output=tool_result,
+                                metadata={
+                                    "policy_decision": ("allowed"),
+                                    "retrieval_decision": ("executed"),
+                                    "requested_domains": (sorted(requested_domains)),
+                                    "searched_domains": (
+                                        sorted(new_domains)
+                                        if new_domains
+                                        else arguments.get("domains")
+                                    ),
+                                    "newly_retrieved_domains": (
+                                        sorted(newly_retrieved)
+                                    ),
+                                    "intent": intent,
+                                },
+                            )
+
+                        except (
+                            HTTPException,
+                            ValueError,
+                            KeyError,
+                            TypeError,
+                        ) as exc:
+                            error_message = (
+                                exc.detail
+                                if isinstance(
+                                    exc,
+                                    HTTPException,
+                                )
+                                else str(exc)
+                            )
+
+                            tool_result = {
+                                "success": False,
+                                "error": (error_message),
+                            }
+
+                            tool_span.update(
+                                output=tool_result,
+                                level="ERROR",
+                                status_message=(error_message),
+                                metadata={
+                                    "policy_decision": ("allowed"),
+                                    "retrieval_decision": ("failed"),
+                                    "intent": intent,
+                                },
+                            )
+
                 else:
                     try:
                         result = await execute_tool(
@@ -335,6 +465,8 @@ async def tools_node(
                             tool_name=tool_name,
                             arguments=arguments,
                         )
+
+                        executed_tool_count += 1
 
                         tool_result = {
                             "success": True,
@@ -374,13 +506,13 @@ async def tools_node(
 
                         tool_result = {
                             "success": False,
-                            "error": error_message,
+                            "error": (error_message),
                         }
 
                         tool_span.update(
                             output=tool_result,
                             level="ERROR",
-                            status_message=error_message,
+                            status_message=(error_message),
                             metadata={
                                 "policy_decision": ("allowed"),
                                 "intent": intent,
@@ -390,7 +522,7 @@ async def tools_node(
             tool_messages.append(
                 {
                     "role": "tool",
-                    "tool_call_id": tool_call["id"],
+                    "tool_call_id": (tool_call["id"]),
                     "content": json.dumps(
                         tool_result,
                         default=str,
@@ -403,6 +535,7 @@ async def tools_node(
             *messages,
             *tool_messages,
         ],
+        "retrieved_knowledge_domains": (sorted(retrieved_domains)),
     }
 
     if approval_id is not None:
@@ -413,9 +546,12 @@ async def tools_node(
 
     langfuse.update_current_span(
         output={
-            "executed_tools": len(tool_messages),
+            "requested_tools": len(tool_calls),
+            "executed_tools": (executed_tool_count),
+            "skipped_knowledge_searches": (skipped_knowledge_searches),
+            "retrieved_knowledge_domains": (sorted(retrieved_domains)),
             "approval_id": approval_id,
-            "approval_status": approval_status,
+            "approval_status": (approval_status),
             "intent": intent,
         }
     )

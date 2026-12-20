@@ -1,5 +1,6 @@
 import asyncio
 
+from qdrant_client import models
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.embeddings import EmbeddingService
@@ -21,17 +22,20 @@ class SearchService:
         query: str,
         limit: int,
         score_threshold: float,
+        domains: list[str] | None = None,
     ) -> list[SearchResult]:
         vector_results, keyword_results = await asyncio.gather(
             SearchService._vector_search(
                 query=query,
                 limit=settings.hybrid_candidate_limit,
                 score_threshold=score_threshold,
+                domains=domains,
             ),
             KeywordSearchRepository.search(
                 db=db,
                 query=query,
                 limit=settings.hybrid_candidate_limit,
+                domains=domains,
             ),
         )
 
@@ -46,14 +50,30 @@ class SearchService:
         query: str,
         limit: int,
         score_threshold: float,
+        domains: list[str] | None = None,
     ) -> list[SearchResult]:
         await ensure_collection()
 
         query_vector = await EmbeddingService.embed_text(query)
 
+        query_filter = None
+
+        if domains:
+            query_filter = models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="knowledge_domain",
+                        match=models.MatchAny(
+                            any=domains,
+                        ),
+                    ),
+                ]
+            )
+
         response = await qdrant_client.query_points(
-            collection_name=(settings.qdrant_collection),
+            collection_name=settings.qdrant_collection,
             query=query_vector,
+            query_filter=query_filter,
             limit=limit,
             score_threshold=score_threshold,
             with_payload=True,
@@ -69,6 +89,12 @@ class SearchService:
                     chunk_id=int(payload["chunk_id"]),
                     document_id=int(payload["document_id"]),
                     document_title=str(payload["document_title"]),
+                    knowledge_domain=str(
+                        payload.get(
+                            "knowledge_domain",
+                            "general",
+                        )
+                    ),
                     chunk_index=int(payload["chunk_index"]),
                     content=str(payload["content"]),
                     score=float(point.score),
@@ -84,6 +110,7 @@ class SearchService:
         limit: int,
     ) -> list[SearchResult]:
         scores: dict[int, float] = {}
+
         results_by_chunk: dict[
             int,
             SearchResult,
@@ -95,9 +122,10 @@ class SearchService:
         ):
             results_by_chunk[result.chunk_id] = result
 
-            scores[result.chunk_id] = scores.get(result.chunk_id, 0) + 1 / (
-                settings.hybrid_rrf_k + rank
-            )
+            scores[result.chunk_id] = scores.get(
+                result.chunk_id,
+                0,
+            ) + 1 / (settings.hybrid_rrf_k + rank)
 
         for rank, result in enumerate(
             keyword_results,
@@ -105,9 +133,10 @@ class SearchService:
         ):
             results_by_chunk[result.chunk_id] = result
 
-            scores[result.chunk_id] = scores.get(result.chunk_id, 0) + 1 / (
-                settings.hybrid_rrf_k + rank
-            )
+            scores[result.chunk_id] = scores.get(
+                result.chunk_id,
+                0,
+            ) + 1 / (settings.hybrid_rrf_k + rank)
 
         sorted_chunk_ids = sorted(
             scores,

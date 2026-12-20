@@ -9,14 +9,18 @@ from app.ai.tools.approval_tools import (
 )
 from app.ai.tools.customer_tools import get_customer
 from app.ai.tools.definitions import TOOLS
-from app.ai.tools.knowledge_tools import search_knowledge
+from app.ai.tools.knowledge_tools import (
+    search_knowledge,
+)
 from app.ai.tools.payment_tools import (
     get_payments_for_subscription,
 )
 from app.ai.tools.refund_tools import (
     execute_automatic_refund,
 )
-from app.ai.tools.request_tools import create_request
+from app.ai.tools.request_tools import (
+    create_request,
+)
 from app.ai.tools.subscription_tools import (
     get_subscription,
 )
@@ -58,6 +62,7 @@ async def execute_tool(
         return await search_knowledge(
             db=db,
             query=arguments["query"],
+            domains=arguments.get("domains"),
         )
 
     if tool_name == "create_request":

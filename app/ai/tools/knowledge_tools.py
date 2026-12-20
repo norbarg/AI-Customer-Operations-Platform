@@ -9,12 +9,14 @@ from app.knowledge.search.service import SearchService
 async def search_knowledge(
     db: AsyncSession,
     query: str,
+    domains: list[str] | None = None,
 ) -> dict:
     search_results = await SearchService.search(
         db=db,
         query=query,
         limit=settings.rerank_candidate_limit,
         score_threshold=settings.rag_min_score,
+        domains=domains,
     )
 
     search_results = RerankerService.rerank(
@@ -26,6 +28,7 @@ async def search_knowledge(
     if not search_results:
         return {
             "found": False,
+            "domains": domains,
             "context": "",
             "sources": [],
         }
@@ -35,6 +38,7 @@ async def search_knowledge(
     if not context or not used_results:
         return {
             "found": False,
+            "domains": domains,
             "context": "",
             "sources": [],
         }
@@ -45,6 +49,7 @@ async def search_knowledge(
             "chunk_id": result.chunk_id,
             "document_id": result.document_id,
             "document_title": result.document_title,
+            "knowledge_domain": result.knowledge_domain,
             "chunk_index": result.chunk_index,
             "relevance_score": result.score,
         }
@@ -56,6 +61,7 @@ async def search_knowledge(
 
     return {
         "found": True,
+        "domains": domains,
         "context": context,
         "sources": sources,
     }

@@ -28,3 +28,5 @@ class AgentState(TypedDict, total=False):
     ]
 
     intent_confidence: float
+
+    retrieved_knowledge_domains: list[str]

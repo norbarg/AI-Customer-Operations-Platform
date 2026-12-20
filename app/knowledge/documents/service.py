@@ -3,7 +3,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.knowledge.documents.models import Document
 from app.knowledge.documents.repository import DocumentRepository
-from app.knowledge.documents.schemas import DocumentCreate, DocumentUpdate
+from app.knowledge.documents.schemas import (
+    DocumentCreate,
+    DocumentUpdate,
+)
 
 
 class DocumentService:
@@ -12,7 +15,10 @@ class DocumentService:
         db: AsyncSession,
         data: DocumentCreate,
     ) -> Document:
-        return await DocumentRepository.create(db, data)
+        return await DocumentRepository.create(
+            db,
+            data,
+        )
 
     @staticmethod
     async def get_document(

@@ -22,6 +22,12 @@ class Document(Base):
         default="manual",
     )
 
+    knowledge_domain: Mapped[str] = mapped_column(
+        String(50),
+        default="general",
+        server_default="general",
+    )
+
     file_name: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,

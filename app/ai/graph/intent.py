@@ -124,7 +124,7 @@ than action_request.
 
 @observe(
     name="intent-classifier",
-    as_type="classifier",
+    as_type="guardrail",
     capture_input=False,
     capture_output=False,
 )

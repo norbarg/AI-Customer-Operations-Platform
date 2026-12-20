@@ -2,7 +2,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.knowledge.documents.models import Document
-from app.knowledge.documents.schemas import DocumentCreate, DocumentUpdate
+from app.knowledge.documents.schemas import (
+    DocumentCreate,
+    DocumentUpdate,
+)
 
 
 class DocumentRepository:
@@ -14,9 +17,11 @@ class DocumentRepository:
         document = Document(
             title=data.title,
             source=data.source,
+            knowledge_domain=data.knowledge_domain,
             file_name=data.file_name,
             mime_type=data.mime_type,
             content=data.content,
+            status=data.status,
         )
 
         db.add(document)
@@ -51,7 +56,11 @@ class DocumentRepository:
         update_data = data.model_dump(exclude_unset=True)
 
         for field, value in update_data.items():
-            setattr(document, field, value)
+            setattr(
+                document,
+                field,
+                value,
+            )
 
         await db.commit()
         await db.refresh(document)

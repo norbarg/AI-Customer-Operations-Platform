@@ -75,11 +75,12 @@ TOOLS = [
         "function": {
             "name": "search_knowledge",
             "description": (
-                "Search internal company policies and knowledge. "
-                "Use this tool when the answer depends on company "
-                "rules, policies, procedures, eligibility, limits, "
-                "support rules, billing rules, refunds, security, "
-                "or other internal company knowledge."
+                "Search internal company policies and knowledge within one "
+                "or more relevant knowledge domains. "
+                "Choose every domain that may contain information required "
+                "to answer the user's question. "
+                "Use multiple domains when the question spans multiple "
+                "company policies."
             ),
             "parameters": {
                 "type": "object",
@@ -87,12 +88,41 @@ TOOLS = [
                     "query": {
                         "type": "string",
                         "description": (
-                            "A concise search query describing "
-                            "the internal company information needed."
+                            "A concise semantic search query describing "
+                            "the exact policy or company information needed."
+                        ),
+                    },
+                    "domains": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "general",
+                                "refund",
+                                "billing",
+                                "support",
+                                "equipment",
+                                "security",
+                                "data_governance",
+                                "incident",
+                            ],
+                        },
+                        "minItems": 1,
+                        "uniqueItems": True,
+                        "description": (
+                            "Knowledge domains that may contain the answer. "
+                            "Use all relevant domains. "
+                            "Examples: refund questions usually use ['refund']; "
+                            "payment retention may use ['billing', 'data_governance']; "
+                            "urgent security incidents may use "
+                            "['security', 'incident', 'support']."
                         ),
                     },
                 },
-                "required": ["query"],
+                "required": [
+                    "query",
+                    "domains",
+                ],
                 "additionalProperties": False,
             },
         },
