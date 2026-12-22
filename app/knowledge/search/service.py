@@ -24,12 +24,46 @@ class SearchService:
         score_threshold: float,
         domains: list[str] | None = None,
     ) -> list[SearchResult]:
-        vector_results, keyword_results = await asyncio.gather(
+        await ensure_collection()
+
+        query_vector = await EmbeddingService.embed_text(query)
+
+        if not domains:
+            vector_results, keyword_results = await asyncio.gather(
+                SearchService._vector_search(
+                    query_vector=query_vector,
+                    limit=settings.hybrid_candidate_limit,
+                    score_threshold=score_threshold,
+                ),
+                KeywordSearchRepository.search(
+                    db=db,
+                    query=query,
+                    limit=settings.hybrid_candidate_limit,
+                ),
+            )
+
+            return SearchService._rrf_merge(
+                vector_results=vector_results,
+                keyword_results=keyword_results,
+                limit=limit,
+            )
+
+        (
+            preferred_vector_results,
+            global_vector_results,
+            preferred_keyword_results,
+            global_keyword_results,
+        ) = await asyncio.gather(
             SearchService._vector_search(
-                query=query,
+                query_vector=query_vector,
                 limit=settings.hybrid_candidate_limit,
                 score_threshold=score_threshold,
                 domains=domains,
+            ),
+            SearchService._vector_search(
+                query_vector=query_vector,
+                limit=settings.hybrid_candidate_limit,
+                score_threshold=score_threshold,
             ),
             KeywordSearchRepository.search(
                 db=db,
@@ -37,6 +71,23 @@ class SearchService:
                 limit=settings.hybrid_candidate_limit,
                 domains=domains,
             ),
+            KeywordSearchRepository.search(
+                db=db,
+                query=query,
+                limit=settings.hybrid_candidate_limit,
+            ),
+        )
+
+        vector_results = SearchService._merge_preferred_results(
+            preferred_results=preferred_vector_results,
+            global_results=global_vector_results,
+            limit=settings.hybrid_candidate_limit,
+        )
+
+        keyword_results = SearchService._merge_preferred_results(
+            preferred_results=preferred_keyword_results,
+            global_results=global_keyword_results,
+            limit=settings.hybrid_candidate_limit,
         )
 
         return SearchService._rrf_merge(
@@ -47,15 +98,11 @@ class SearchService:
 
     @staticmethod
     async def _vector_search(
-        query: str,
+        query_vector: list[float],
         limit: int,
         score_threshold: float,
         domains: list[str] | None = None,
     ) -> list[SearchResult]:
-        await ensure_collection()
-
-        query_vector = await EmbeddingService.embed_text(query)
-
         query_filter = None
 
         if domains:
@@ -102,6 +149,31 @@ class SearchService:
             )
 
         return results
+
+    @staticmethod
+    def _merge_preferred_results(
+        preferred_results: list[SearchResult],
+        global_results: list[SearchResult],
+        limit: int,
+    ) -> list[SearchResult]:
+        merged: list[SearchResult] = []
+        seen_chunk_ids: set[int] = set()
+
+        for result in [
+            *preferred_results,
+            *global_results,
+        ]:
+            if result.chunk_id in seen_chunk_ids:
+                continue
+
+            seen_chunk_ids.add(result.chunk_id)
+
+            merged.append(result)
+
+            if len(merged) >= limit:
+                break
+
+        return merged
 
     @staticmethod
     def _rrf_merge(
